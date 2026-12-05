@@ -1,9 +1,8 @@
 import logging
 import os
 
-import firebase_admin
+import jwt
 from fastapi import HTTPException
-from firebase_admin import auth as fb_auth
 from passlib.hash import pbkdf2_sha256
 from sqlalchemy.orm import Session
 
@@ -13,9 +12,20 @@ from security.jwt_auth import make_token
 
 log = logging.getLogger(__name__)
 
-if not firebase_admin._apps:
-    # verify_id_token usa le chiavi pubbliche di Google: basta il project id, nessuna service account
-    firebase_admin.initialize_app(options={"projectId": os.environ.get("FIREBASE_PROJECT_ID", "noteboard-dac65")})
+PROJECT_ID = os.environ.get("FIREBASE_PROJECT_ID", "noteboard-dac65")
+# chiavi pubbliche di Firebase Auth: niente service account (firebase-admin la pretende anche solo per verificare)
+_jwks = jwt.PyJWKClient("https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com")
+
+
+def verify_firebase_token(id_token: str) -> dict:
+    """Verifica di un ID token Firebase come da documentazione: RS256, aud = project, iss = securetoken."""
+    key = _jwks.get_signing_key_from_jwt(id_token).key
+    claims = jwt.decode(id_token, key, algorithms=["RS256"], audience=PROJECT_ID,
+                        issuer=f"https://securetoken.google.com/{PROJECT_ID}",
+                        options={"require": ["exp", "iat", "sub"]})
+    if not claims["sub"]:
+        raise jwt.InvalidTokenError("empty sub")
+    return claims
 
 
 def _unique_username(db: Session, base: str) -> str:
@@ -29,7 +39,7 @@ def _unique_username(db: Session, base: str) -> str:
 
 def firebase_login(db: Session, id_token: str):
     try:
-        decoded = fb_auth.verify_id_token(id_token)
+        decoded = verify_firebase_token(id_token)
     except Exception as e:
         log.warning("firebase token rejected: %s", e)
         raise HTTPException(401, "invalid firebase token")

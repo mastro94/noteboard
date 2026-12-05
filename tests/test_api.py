@@ -21,7 +21,7 @@ def client():
 
 
 def login(client, monkeypatch, email, verified=True):
-    monkeypatch.setattr(write_auth.fb_auth, "verify_id_token",
+    monkeypatch.setattr(write_auth, "verify_firebase_token",
                         lambda t: {"email": email, "email_verified": verified})
     r = client.post("/auth/firebase", json={"id_token": "x"})
     return r
@@ -89,3 +89,21 @@ def test_elimina_board_cancella_task_e_tag(client, monkeypatch):
     db = dbs.SessionLocal()
     assert db.query(Task).count() == db.query(Tag).count() == db.query(TaskTag).count() == 0
     db.close()
+
+
+def test_verifica_token_firebase_rifiuta_firme_e_audience_sbagliate(monkeypatch):
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(write_auth._jwks, "get_signing_key_from_jwt", lambda t: type("K", (), {"key": key.public_key()}))
+    now = int(__import__("time").time())
+    claims = {"aud": write_auth.PROJECT_ID, "iss": f"https://securetoken.google.com/{write_auth.PROJECT_ID}",
+              "sub": "u1", "iat": now, "exp": now + 60, "email": "a@x.it", "email_verified": True}
+    ok = jwt.encode(claims, key, algorithm="RS256")
+    assert write_auth.verify_firebase_token(ok)["email"] == "a@x.it"
+    for bad in ({**claims, "aud": "altro-progetto"}, {**claims, "exp": now - 10}):
+        with pytest.raises(jwt.InvalidTokenError):
+            write_auth.verify_firebase_token(jwt.encode(bad, key, algorithm="RS256"))
+    other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    with pytest.raises(jwt.InvalidSignatureError):
+        write_auth.verify_firebase_token(jwt.encode(claims, other, algorithm="RS256"))
