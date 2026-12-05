@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "api"))
 
 from fastapi import HTTPException  # noqa: E402
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update  # noqa: E402
+from telegram.error import BadRequest  # noqa: E402
 from telegram.ext import (Application, CallbackQueryHandler, CommandHandler, ContextTypes,  # noqa: E402
                           MessageHandler, filters)
 
@@ -97,6 +98,14 @@ def _err(e: Exception) -> str:
     return f"⚠️ {e.detail}" if isinstance(e, HTTPException) else f"⚠️ Errore: {e}"
 
 
+async def _edit(coro):
+    try:
+        await coro
+    except BadRequest as e:  # pulsante già selezionato: Telegram rifiuta un messaggio identico
+        if "not modified" not in str(e):
+            raise
+
+
 async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(HELP)
 
@@ -135,7 +144,7 @@ async def show_board(update: Update, context: ContextTypes.DEFAULT_TYPE, board_i
         except Exception as e:
             text, kb = _err(e), None
     if q:
-        await q.edit_message_text(text, reply_markup=kb)
+        await _edit(q.edit_message_text(text, reply_markup=kb))
     else:
         await update.message.reply_text(text, reply_markup=kb)
 
@@ -210,7 +219,7 @@ async def on_button(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await q.answer(_err(e)[:200], show_alert=True)
             return
     await q.answer()
-    await q.edit_message_reply_markup(new_task_keyboard(state, boards, tags))
+    await _edit(q.edit_message_reply_markup(new_task_keyboard(state, boards, tags)))
 
 
 async def daily_job(context: ContextTypes.DEFAULT_TYPE):
