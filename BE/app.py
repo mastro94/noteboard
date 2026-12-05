@@ -13,8 +13,7 @@ import firebase_admin
 from firebase_admin import auth as fb_auth, credentials as fb_credentials
 
 # ---- Config ----
-SECRET_KEY = os.environ.get("SECRET_KEY", "change-this-secret")
-JWT_SECRET = os.environ.get("JWT_SECRET", "change-jwt-secret")
+JWT_SECRET = os.environ["JWT_SECRET"]  # obbligatorio: con un default pubblico chiunque firma token validi
 JWT_EXPIRE_HOURS = int(os.environ.get("JWT_EXPIRE_HOURS", "72"))
 DB_URL = os.environ.get("DB_URL", "sqlite:///noteboard.db")
 
@@ -352,60 +351,6 @@ def root():
 def health():
     return jsonify({"status": "ok"})
 
-# ------------------ AUTH (email/pwd) ------------------
-@app.post("/auth/register")
-def register():
-    data = request.get_json() or {}
-    email = (data.get("email") or "").strip().lower()
-    username = (data.get("username") or "").strip()
-    password = data.get("password") or ""
-    password2 = data.get("password2") or ""
-    if not email or not username or not password:
-        abort(400, "missing fields")
-    if password != password2:
-        abort(400, "passwords mismatch")
-
-    import re
-    if len(password) < 9 or not re.search(r"\d", password) or not re.search(r"[^A-Za-z0-9]", password):
-        abort(400, "weak password")
-
-    session = SessionLocal()
-    try:
-        if session.query(User).filter(or_(User.email == email, User.username == username)).first():
-            abort(409, "email or username already exists")
-        u = User(
-            email=email,
-            username=username,
-            password_hash=pbkdf2_sha256.hash(password),
-            is_verified=True,
-        )
-        session.add(u)
-        session.commit()
-        return jsonify({"ok": True, "message": "Registrazione completata"})
-    finally:
-        session.close()
-
-@app.post("/auth/login")
-def login():
-    data = request.get_json() or {}
-    identifier = (data.get("identifier") or "").strip().lower()
-    password = data.get("password") or ""
-    session = SessionLocal()
-    try:
-        u = session.query(User).filter(or_(User.email == identifier, User.username == identifier)).first()
-        if not u or not pbkdf2_sha256.verify(password, u.password_hash):
-            abort(401, "invalid credentials")
-        if not u.is_verified:
-            abort(403, "email not verified")
-        token = jwt.encode(
-            {"uid": u.id, "exp": datetime.utcnow() + timedelta(hours=JWT_EXPIRE_HOURS)},
-            JWT_SECRET,
-            algorithm="HS256",
-        )
-        return jsonify({"token": token, "user": {"id": u.id, "email": u.email, "username": u.username}})
-    finally:
-        session.close()
-
 # ---- Firebase token exchange ----
 @app.post("/auth/firebase")
 def auth_from_firebase():
@@ -416,12 +361,14 @@ def auth_from_firebase():
     try:
         decoded = fb_auth.verify_id_token(id_token)
     except Exception as e:
-        abort(401, f"invalid firebase token: {e}")
+        app.logger.warning("firebase token rejected: %s", e)
+        abort(401, "invalid firebase token")
     email = (decoded.get("email") or "").lower()
     if not email:
         abort(400, "email missing in firebase token")
     username_guess = (decoded.get("name") or email.split("@")[0])[:50]
-    email_verified = bool(decoded.get("email_verified"))
+    if not decoded.get("email_verified"):  # senza verifica chiunque potrebbe usare l'email di un altro
+        abort(403, "email not verified")
 
     session = SessionLocal()
     try:
@@ -431,13 +378,12 @@ def auth_from_firebase():
                 email=email,
                 username=username_guess,
                 password_hash=pbkdf2_sha256.hash(os.urandom(16).hex()),
-                is_verified=email_verified,
+                is_verified=True,
             )
             session.add(u); session.commit()
-        else:
-            if email_verified and not u.is_verified:
-                u.is_verified = True
-                session.commit()
+        elif not u.is_verified:
+            u.is_verified = True
+            session.commit()
         token = jwt.encode(
             {"uid": u.id, "exp": datetime.utcnow() + timedelta(hours=JWT_EXPIRE_HOURS)},
             JWT_SECRET, algorithm="HS256"

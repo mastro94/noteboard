@@ -26,6 +26,7 @@ export async function signupEmail(email, password) {
   ensureFirebase()
   const { user } = await createUserWithEmailAndPassword(auth, email, password)
   try { await sendEmailVerification(user) } catch {}
+  await logoutFirebase() // il backend accetta solo email verificate: si accede dopo aver cliccato il link
   return user
 }
 

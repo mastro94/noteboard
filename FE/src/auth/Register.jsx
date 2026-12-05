@@ -25,7 +25,7 @@ export default function Register() {
     setLoading(true)
     try {
       await signupEmail(email, password) // invio email di verifica (best-effort nel service)
-      setOk('Registrazione completata! Ora puoi accedere con la tua email e password.')
+      setOk('Registrazione completata! Apri il link che ti abbiamo inviato via email, poi accedi.')
     } catch (e) {
       console.error('[REGISTER] Firebase error:', e)
       setErr(translateAuthError(e))

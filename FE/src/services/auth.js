@@ -31,12 +31,6 @@ async function http(path, { method = 'GET', body, headers = {} } = {}) {
 
 
 export const authApi = {
-  register({ email, username, password, password2 }) {
-    return http('/auth/register', { method: 'POST', body: { email, username, password, password2 } })
-  },
-  login({ identifier, password }) {
-    return http('/auth/login', { method: 'POST', body: { identifier, password } })
-  },
   me(token) {
     return http('/me', { headers: { Authorization: `Bearer ${token}` } })
   },

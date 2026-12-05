@@ -4,7 +4,9 @@ FE/.env.*
 FE/docs
 FE/dist
 
-BE
+.venv/
+__pycache__/
+*.db
 
 #MacOS
 

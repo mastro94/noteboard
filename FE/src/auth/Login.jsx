@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { loginEmail, loginGoogle, translateAuthError } from '../services/firebaseAuth'
+import { loginEmail, loginGoogle, logoutFirebase, translateAuthError } from '../services/firebaseAuth'
 import { firebaseAvailable } from '../services/firebase'
 
 export default function Login() {
@@ -18,7 +18,11 @@ export default function Login() {
     }
     setLoading(true)
     try {
-      await loginEmail(email, password) // onAuthStateChanged farà exchange token + redirect
+      const user = await loginEmail(email, password) // onAuthStateChanged farà exchange token + redirect
+      if (!user.emailVerified) {
+        await logoutFirebase()
+        setErr('Email non ancora verificata: apri il link che ti abbiamo inviato, poi accedi.')
+      }
     } catch (e) {
       console.error('[LOGIN] Firebase error:', e)
       setErr(translateAuthError(e))
